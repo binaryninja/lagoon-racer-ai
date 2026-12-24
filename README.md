@@ -50,6 +50,9 @@ node eval/browser_races.mjs 2 12     # 12 Barracuda races in the real game code,
 python eval/recheck_edits.py         # the two smallest edits, 96 seeds per boat
 python eval/count_changed_weights.py # tuned values against weights that changed
 python eval/straight_line_speed.py   # how fast the physics allows in open water
+
+# the final network against the best PPO-only one; its header shows how to make ppo.json
+node figures/record_duel.mjs ppo.json scan 0 144
 ```
 
 ## Train it again
