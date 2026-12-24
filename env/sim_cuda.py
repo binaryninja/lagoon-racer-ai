@@ -550,7 +550,7 @@ class LagoonCudaSim:
             self._course_ptrs, self._sim_ptrs, self._out_ptrs,
             st_c.data_ptr(), th_c.data_ptr(), bo_c.data_ptr(),
             self.B, self.K, self.player_slot, self.frame_skip,
-            1 if control_all else 0, 1 if self.no_finish else 0,
+            int(control_all), 1 if self.no_finish else 0,
             stream,
         )
         return {

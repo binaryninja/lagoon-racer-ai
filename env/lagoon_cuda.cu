@@ -293,7 +293,7 @@ __global__ void lagoon_step_kernel(
             float inp_st, inp_th;
             bool inp_bo;
 
-            bool use_robot = (bfin[k] > 0.0f) || (!control_all && K > 1 && k != player_slot);
+            bool use_robot = (bfin[k] > 0.0f) || (!control_all && K > 1 && k != player_slot) || (control_all == 2 && bai[k]);
             if (use_robot) {
                 float v = hypotf(bvx[k], bvy[k]);
                 float i_f = bprog[k] / c.DS;

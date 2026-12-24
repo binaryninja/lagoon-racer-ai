@@ -22,6 +22,21 @@ Three laps on the hardest setting (Fierce), averaged over 24 races per boat. Eve
 
 We did not measure human players.
 
+### Against rivals of its own speed
+
+The built-in rivals soon fall behind. Against our own networks, the final one sometimes turned into the dried-out second shortcut on lap 3 and never got free. Tuning it further with strong rivals in the mix almost removed that. The same extra tuning against built-in rivals only (the control) made it worse.
+
+| | PPO only | Final | Control | Retuned |
+|---|---:|---:|---:|---:|
+| Won, one PPO-only rival | – | 98% | 98% | **100%** |
+| Won, five PPO-only rivals | 0% | 51% | 39% | **99%** |
+| Won, five final rivals | 0.5% | 0.2% | 0.1% | **4%** |
+| Won, three boats against three PPO-only | – | 86% | 83% | **100%** |
+| Never finished, strong rivals | **0%** | 2.9% | 5.4% | 0.04% |
+| Average time, built-in rivals | 76.37 s | 73.79 s | **73.57 s** | 74.17 s |
+
+The game contains the final network. The retuned one is `checkpoints_60hz/specialists_traffic.pt` and the control is `checkpoints_60hz/specialists_traffic_control.pt`. To play against the retuned one, run `python export/to_browser.py --checkpoint checkpoints_60hz/specialists_traffic.pt`, which overwrites `game/lagoon-racer-ai.html`.
+
 ## What is here
 
 | Path | Contents |
@@ -51,6 +66,10 @@ python eval/recheck_edits.py         # the two smallest edits, 96 seeds per boat
 python eval/count_changed_weights.py # tuned values against weights that changed
 python eval/straight_line_speed.py   # how fast the physics allows in open water
 
+python eval/matchups.py              # networks against each other, 61,200 races
+# the same in the real game code, no GPU needed; its header shows how to make the .json files
+node eval/browser_matchups.mjs ppo,ppo,ppo,ppo,traffic,ppo 2 0 1 2
+
 # the final network against the best PPO-only one; its header shows how to make ppo.json
 node figures/record_duel.mjs ppo.json scan 0 144
 ```
@@ -66,6 +85,7 @@ python train/wsp_cmaes.py            # weight-space search
 python train/upgrade_60hz_wide.py    # widen the network, run at 60 Hz
 python train/wsp_lora_specialists.py # one specialist per boat
 python train/polish_barracuda_r2.py  # start Barracuda from Skipjack's specialist
+# optional: tune further with strong rivals; the header of train/wsp_strong_rivals.py has the commands
 python export/to_browser.py --checkpoint checkpoints_60hz/specialists_best.pt
 ```
 
