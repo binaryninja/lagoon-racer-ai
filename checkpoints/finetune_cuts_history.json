@@ -1,0 +1,50 @@
+[
+  {
+    "stage": "FT_A",
+    "steps": 174325760,
+    "fierce_win_rate": 100.0,
+    "fierce_race_time": 76.65496063232422,
+    "fierce_best_lap": 25.328203201293945,
+    "cut_l1": 62.037038803100586,
+    "cut_l2": 11.11111119389534,
+    "cut_l3": 0.0,
+    "rescues": 0.0,
+    "elapsed_s": 315.21773432698683
+  },
+  {
+    "stage": 2,
+    "steps": 199229440,
+    "fierce_win_rate": 100.0,
+    "fierce_race_time": 76.55290985107422,
+    "fierce_best_lap": 25.32762336730957,
+    "cut_l1": 62.962961196899414,
+    "cut_l2": 11.11111119389534,
+    "cut_l3": 0.0,
+    "rescues": 0.0,
+    "elapsed_s": 241.27912848000415
+  },
+  {
+    "stage": 4,
+    "steps": 216924160,
+    "fierce_win_rate": 100.0,
+    "fierce_race_time": 76.54920196533203,
+    "fierce_best_lap": 25.35682487487793,
+    "cut_l1": 61.72839403152466,
+    "cut_l2": 11.11111119389534,
+    "cut_l3": 0.0,
+    "rescues": 0.0,
+    "elapsed_s": 310.8544257719768
+  },
+  {
+    "stage": 4,
+    "steps": 234225664,
+    "fierce_win_rate": 100.0,
+    "fierce_race_time": 76.35942840576172,
+    "fierce_best_lap": 25.25077247619629,
+    "cut_l1": 62.962961196899414,
+    "cut_l2": 11.11111119389534,
+    "cut_l3": 0.0,
+    "rescues": 0.0,
+    "elapsed_s": 504.9603937979846
+  }
+]

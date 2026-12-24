@@ -1,0 +1,4 @@
+numpy
+torch>=2.7   # a CUDA 12.8+ build for RTX 50-series cards
+matplotlib   # figures only
+playwright   # figures/capture_screenshots.py only
