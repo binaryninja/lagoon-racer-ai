@@ -35,7 +35,9 @@ The built-in rivals soon fall behind. Against our own networks, the final one so
 | Never finished, strong rivals | **0%** | 2.9% | 5.4% | 0.04% |
 | Average time, built-in rivals | 76.37 s | 73.79 s | **73.57 s** | 74.17 s |
 
-The game contains the final network. The retuned one is `checkpoints_60hz/specialists_traffic.pt` and the control is `checkpoints_60hz/specialists_traffic_control.pt`. To play against the retuned one, run `python export/to_browser.py --checkpoint checkpoints_60hz/specialists_traffic.pt`, which overwrites `game/lagoon-racer-ai.html`.
+All networks in these races drove the same boat. The retuned network is `checkpoints_60hz/specialists_traffic.pt` and the control is `checkpoints_60hz/specialists_traffic_control.pt`.
+
+In the game, **Watch RL AI** uses the final network and **Race vs RL AI** gives the retuned one to your five rivals. There the rivals drive a mix of boats, and the retuned network still left one stuck in 26 of 360 races, usually beside the third shortcut on lap 2. So the export also gives network rivals the rescue the game gives its own boats: back to the channel after 2.2 seconds of barely moving. With that, every rival finished from the same 360 starts, and 52 races needed a rescue (187 with the final network as rivals).
 
 ## What is here
 
@@ -69,6 +71,7 @@ python eval/straight_line_speed.py   # how fast the physics allows in open water
 python eval/matchups.py              # networks against each other, 61,200 races
 # the same in the real game code, no GPU needed; its header shows how to make the .json files
 node eval/browser_matchups.mjs ppo,ppo,ppo,ppo,traffic,ppo 2 0 1 2
+node eval/versus_mode.mjs bot 2 0 1 2 # Race vs RL AI as shipped, with a stand-in for the player
 
 # the final network against the best PPO-only one; its header shows how to make ppo.json
 node figures/record_duel.mjs ppo.json scan 0 144
@@ -86,7 +89,7 @@ python train/upgrade_60hz_wide.py    # widen the network, run at 60 Hz
 python train/wsp_lora_specialists.py # one specialist per boat
 python train/polish_barracuda_r2.py  # start Barracuda from Skipjack's specialist
 # optional: tune further with strong rivals; the header of train/wsp_strong_rivals.py has the commands
-python export/to_browser.py --checkpoint checkpoints_60hz/specialists_best.pt
+python export/to_browser.py --checkpoint checkpoints_60hz/specialists_best.pt --rival-checkpoint checkpoints_60hz/specialists_traffic.pt
 ```
 
 `polish_high_gamma.py`, `train_60hz.py` and `polish_60hz.py` are the experiments that did not beat the kept version. `env/extract_course.mjs` rebuilds `data/` from the game. Rival boost timers are random, so one recorded trace differs each time.

@@ -87,12 +87,17 @@ def extract_actor_payload(ckpt_path: Path) -> dict:
 RL_JS_BLOCK = r"""
 /* ---------- Embedded RL Policy (PPO + 4-stage curriculum + league self-play) ---------- */
 const RL_PAYLOAD = __RL_PAYLOAD_JSON__;
+const RL_RIVAL_PAYLOAD = __RL_RIVAL_PAYLOAD_JSON__;
 const RL_DEC_F32 = b64 => {
   const bin = atob(b64), bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Float32Array(bytes.buffer);
 };
-const RL_MODELS = RL_PAYLOAD.models_b64.map(m => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, RL_DEC_F32(v)])));
+const RL_DECODE = p => p.models_b64.map(m => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, RL_DEC_F32(v)])));
+const RL_MODELS = RL_DECODE(RL_PAYLOAD);
+// Race vs RL AI can use a second network for the rivals. It is unpacked the first time that mode starts.
+let rlRivalCache = null;
+const rlRivalModels = () => rlRivalCache || (rlRivalCache = RL_RIVAL_PAYLOAD ? RL_DECODE(RL_RIVAL_PAYLOAD) : RL_MODELS);
 const RL_OBS_DIM = RL_PAYLOAD.obs_dim, RL_H = RL_PAYLOAD.hidden, RL_CLIP = RL_PAYLOAD.rms_clip, RL_LN_EPS = RL_PAYLOAD.ln_eps;
 const RL_FRAME_SKIP = RL_PAYLOAD.frame_skip || 6;
 const RL_LA = [2, 4, 7, 11, 16, 22, 30, 40, 52, 66, 82, 100];
@@ -179,8 +184,8 @@ const rlBuildObs = b => {
   return o;
 };
 
-const rlForward = (obs, boatType = 1) => {
-  const W = RL_MODELS.length === 3 ? RL_MODELS[boatType] : RL_MODELS[0];
+const rlForward = (obs, boatType = 1, models = RL_MODELS) => {
+  const W = models.length === 3 ? models[boatType] : models[0];
   const mean = W.obs_mean, inv = W.obs_inv_std;
   let m = 0;
   for (let i = 0; i < RL_OBS_DIM; i++) {
@@ -224,7 +229,7 @@ const rlDriver = b => {
   if (b._rlTick === undefined) { b._rlTick = 0; b._prevSt = 0; b._prevTh = 0; b._prevBo = 0; }
   if (b._rlTick % RL_FRAME_SKIP === 0 || !b._rlAct) {
     const obs = rlBuildObs(b);
-    const act = rlForward(obs, b.type);
+    const act = rlForward(obs, b.type, b.rlRival ? rlRivalModels() : RL_MODELS);
     b._rlAct = act;
     b._prevSt = act.st; b._prevTh = act.th; b._prevBo = act.bo ? 1 : 0;
   }
@@ -235,7 +240,14 @@ let rlRadarOn = false;
 """
 
 
-def build_ai_html(orig_html_path: Path, out_html_path: Path, payload: dict):
+def rival_payload(payload: dict, rival: dict) -> dict:
+    """Weights of the rivals' network. It runs through the same code, so everything but the weights has to match."""
+    for k in ("obs_dim", "hidden", "frame_skip", "rms_clip", "ln_eps"):
+        assert payload[k] == rival[k], f"The two networks differ in {k}: {payload[k]} and {rival[k]}"
+    return {k: rival[k] for k in ("stage", "models_b64")}
+
+
+def build_ai_html(orig_html_path: Path, out_html_path: Path, payload: dict, rival: dict | None = None):
     html = orig_html_path.read_text(encoding="utf-8")
 
     # 1. Update page title & menu UI to include RL mode selector
@@ -283,6 +295,7 @@ def build_ai_html(orig_html_path: Path, out_html_path: Path, payload: dict):
     # 3. Inject RL policy runtime right after `const robot=` block
     inject_anchor = "const bump=(b,v)=>{"
     rl_code = RL_JS_BLOCK.replace("__RL_PAYLOAD_JSON__", json.dumps(payload, separators=(",", ":")))
+    rl_code = rl_code.replace("__RL_RIVAL_PAYLOAD_JSON__", json.dumps(rival, separators=(",", ":")))
     assert inject_anchor in html, "Could not locate bump anchor"
     html = html.replace(inject_anchor, rl_code + "\n" + inject_anchor, 1)
 
@@ -291,6 +304,7 @@ def build_ai_html(orig_html_path: Path, out_html_path: Path, payload: dict):
     newrace_patch = (
         "boats.forEach(b=>{b._rlTick=0;b._prevSt=0;b._prevTh=0;b._prevBo=0;b._rlAct=null;"
         "if(!demo&&set.rlMode==='versus'&&!b.me){b.rlRival=true;b.ai=false;b.skill=1}else b.rlRival=false});"
+        "if(!demo&&set.rlMode==='versus')rlRivalModels();"
         "if(!demo&&set.rlMode==='watch'&&me){me.name='RL AI';me.rlPilot=true}else if(me){me.rlPilot=false}"
         "rank()};"
     )
@@ -306,6 +320,16 @@ def build_ai_html(orig_html_path: Path, out_html_path: Path, payload: dict):
     )
     assert step_drive_anchor in html, "Could not locate step drive anchor"
     html = html.replace(step_drive_anchor, step_drive_patch, 1)
+
+    # 5b. The game puts its own boats back in the channel after 2.2 s of barely moving. The network rivals are not marked
+    # as b.ai, so give them the same rescue. It has its own timer because the networks read b.stuck as an input.
+    rescue_anchor = "if(b.stuck>2.2||b.lost>2)rescue(b);"
+    rescue_patch = (
+        "b.rlSlow=b.rlRival&&!b.fin&&v<34?(b.rlSlow||0)+dt:0;"
+        "if(b.stuck>2.2||b.lost>2||b.rlSlow>2.2){b.rlSlow=0;rescue(b)}"
+    )
+    assert rescue_anchor in html, "Could not locate rescue anchor"
+    html = html.replace(rescue_anchor, rescue_patch, 1)
 
     # 6. Draw optional live depth-radar overlay in world coordinates right before touch-stick overlay
     draw_anchor = "if(stick.id!==null&&state==='race'){"
@@ -353,7 +377,7 @@ def build_ai_html(orig_html_path: Path, out_html_path: Path, payload: dict):
     html = html.replace(key_anchor, key_patch, 1)
 
     lagoon_anchor = "window.lagoon={Q,at,CUTS,DS,"
-    lagoon_patch = "window.lagoon={Q,at,CUTS,DS,buoys,rlBuildObs,rlForward,rlDriver,RL_PAYLOAD,"
+    lagoon_patch = "window.lagoon={Q,at,CUTS,DS,buoys,rlBuildObs,rlForward,rlDriver,rlRivalModels,RL_PAYLOAD,"
     assert lagoon_anchor in html, "Could not locate window.lagoon anchor"
     html = html.replace(lagoon_anchor, lagoon_patch, 1)
 
@@ -363,6 +387,7 @@ def build_ai_html(orig_html_path: Path, out_html_path: Path, payload: dict):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", type=str, default=str(ROOT / "checkpoints/best.pt"))
+    parser.add_argument("--rival-checkpoint", type=str, default=None, help="network for the rivals in Race vs RL AI (default: the same one)")
     parser.add_argument("--src-html", type=str, default=str(ROOT / "game/lagoon-racer.html"))
     parser.add_argument("--out-html", type=str, default=str(ROOT / "game/lagoon-racer-ai.html"))
     parser.add_argument("--out-json", type=str, default=str(ROOT / "export/policy_weights.json"))
@@ -373,9 +398,11 @@ def main():
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(payload), encoding="utf-8")
 
-    build_ai_html(Path(args.src_html), Path(args.out_html), payload)
+    rival = rival_payload(payload, extract_actor_payload(Path(args.rival_checkpoint))) if args.rival_checkpoint else None
+    build_ai_html(Path(args.src_html), Path(args.out_html), payload, rival)
     size_kb = Path(args.out_html).stat().st_size / 1024.0
     print(f"Exported RL checkpoint {args.checkpoint}:")
+    print(f"  Rivals' network: {args.rival_checkpoint or 'the same'}")
     print(f"  Weights JSON : {out_json} ({out_json.stat().st_size/1024:.1f} KB)")
     print(f"  Playable HTML: {args.out_html} ({size_kb:.1f} KB)")
     print(f"  Checkpoint metadata: stage={payload['stage']}, steps={payload['total_steps']:,}, metrics={payload['metrics']}")

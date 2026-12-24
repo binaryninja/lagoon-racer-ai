@@ -6,6 +6,7 @@ End-to-end verification of the exported `game/lagoon-racer-ai.html`:
   3. Runs live 3-lap Fierce races in the actual JS game engine across all 3 boats (Skipjack, Marlin, Barracuda)
      and reports exact JS finish times, ranks, best laps, cuts, buoys, speed, and boost%, plus verifies
      `versus` mode (5 RL AI rivals dispatched simultaneously).
+  4. Checks which network drives which boat in each mode, and that a stuck network rival is rescued.
 """
 from __future__ import annotations
 
@@ -188,6 +189,29 @@ while (L.s.state === 'count') L.run(1);
 L.run(360); // 3 seconds of 5 simultaneous RL rivals
 const versusRivalsMoved = L.s.boats.filter(b => !b.me && b.prog > 400).length;
 
+// 4. Which network drives whom? Ask the game's own driver for each boat, and record what both networks answer.
+const driverProbes = [];
+const probeDriver = (b, mode) => {
+  b._rlTick = 0;
+  const obs = Array.from(L.rlBuildObs(b));
+  driverProbes.push({ mode, hullId: b.type, obs, used: { ...L.rlDriver(b) } });
+};
+for (let k = 0; k < 4; k++) { L.run(240); L.s.boats.filter(b => !b.me).forEach(b => probeDriver(b, 'versus')); }
+
+// 5. A rival held still in deep water has to be put back in the channel, as the game does with its own boats
+const pinned = L.s.boats.find(b => !b.me && !b.fin);
+let pinnedFor = 0;
+for (; pinnedFor < 600 && !pinned.ghost; pinnedFor++) { pinned.vx = pinned.vy = 0; L.run(1); }
+const rivalRescueSec = pinned.ghost ? pinnedFor / 120 : null;
+
+L.set.rlMode = 'watch';
+for (const boatIdx of [0, 1, 2]) {
+  L.set.boat = boatIdx;
+  L.begin();
+  while (L.s.state === 'count') L.run(1);
+  for (let k = 0; k < 4; k++) { L.run(240); probeDriver(L.s.me, 'watch'); }
+}
+
 console.log(JSON.stringify({
   payloadMeta: {
     hz: L.RL_PAYLOAD.hz,
@@ -198,6 +222,8 @@ console.log(JSON.stringify({
   parityProbes,
   races,
   versusRivalsMoved,
+  driverProbes,
+  rivalRescueSec,
 }));
 """
 
@@ -205,6 +231,7 @@ console.log(JSON.stringify({
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", type=str, default=str(ROOT / "checkpoints_60hz/specialists_best.pt"))
+    parser.add_argument("--rival-checkpoint", type=str, default=str(ROOT / "checkpoints_60hz/specialists_traffic.pt"))
     parser.add_argument("--html", type=str, default=str(ROOT / "game/lagoon-racer-ai.html"))
     args = parser.parse_args()
 
@@ -229,24 +256,20 @@ def main():
     # Compare JS obs & policy output against PyTorch on the exact probed states across all 3 hulls
     course = CourseData(str(ROOT / "data"), device="cpu", dtype=torch.float32)
     ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-    hidden = int(ckpt.get("hidden", 256))
     frame_skip = int(ckpt.get("frame_skip", 6))
 
-    policies = {}
-    if "specialists" in ckpt:
-        specs = ckpt["specialists"]
+    def load_policies(ckpt: dict) -> dict:
+        out = {}
         for h in range(3):
-            sd = specs[h] if h in specs else specs[str(h)]
-            p = LagoonActorCritic(OBS_DIM, PRIV_DIM, hidden=hidden)
-            p.load_state_dict(sd)
-            p.eval()
-            policies[h] = p
-    else:
-        p = LagoonActorCritic(OBS_DIM, PRIV_DIM, hidden=hidden)
-        p.load_state_dict(ckpt["model_state_dict"])
-        p.eval()
-        for h in range(3):
-            policies[h] = p
+            specs = ckpt.get("specialists")
+            sd = ckpt["model_state_dict"] if specs is None else specs[h] if h in specs else specs[str(h)]
+            out[h] = LagoonActorCritic(OBS_DIM, PRIV_DIM, hidden=int(ckpt.get("hidden", 256)))
+            out[h].load_state_dict(sd)
+            out[h].eval()
+        return out
+
+    policies = load_policies(ckpt)
+    rival_policies = load_policies(torch.load(args.rival_checkpoint, map_location="cpu", weights_only=False))
 
     max_obs_err = 0.0
     max_st_err = 0.0
@@ -303,6 +326,20 @@ def main():
     assert max_st_err < 1e-4 and max_th_err < 1e-4 and bo_mismatch == 0, "Action mismatch!"
     assert data["versusRivalsMoved"] == 5, f"Versus mode smoke test failed: only {data['versusRivalsMoved']}/5 rivals moved"
     print(f"[Versus Mode Smoke Test] 5/5 RL AI rivals running cleanly at {meta['hz']} Hz!")
+
+    # Watch RL AI has to use --checkpoint, and the rivals in Race vs RL AI --rival-checkpoint
+    err = {(m, n): 0.0 for m in ("watch", "versus") for n in ("pilot", "rival")}
+    for p in data["driverProbes"]:
+        for name, pols in (("pilot", policies), ("rival", rival_policies)):
+            with torch.no_grad():
+                st, th, *_ = pols[int(p["hullId"])].get_action_and_value(torch.tensor([p["obs"]], dtype=torch.float32), deterministic=True)
+            err[p["mode"], name] = max(err[p["mode"], name], abs(st.item() - p["used"]["st"]), abs(th.item() - p["used"]["th"]))
+    print(f"[Which Network Drives] watch: {err['watch', 'pilot']:.1e} from --checkpoint, {err['watch', 'rival']:.1e} from --rival-checkpoint | "
+          f"versus rivals: {err['versus', 'pilot']:.1e} and {err['versus', 'rival']:.1e}")
+    assert err["watch", "pilot"] < 1e-4 and err["versus", "rival"] < 1e-4, "A boat is driven by the wrong network"
+
+    print(f"[Rival Rescue] a rival held still is put back in the channel after {data['rivalRescueSec'] or 0:.1f} s")
+    assert data["rivalRescueSec"] and 2.0 < data["rivalRescueSec"] < 2.5, "A stuck rival is not rescued"
 
     print("\n[Live Headless JS Engine Races inside Lagoon Racer AI.html (Fierce Pace)]")
     for r in data["races"]:
