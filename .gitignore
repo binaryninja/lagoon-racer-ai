@@ -4,3 +4,5 @@ env/*.so
 export/policy_weights.json
 .venv/
 .DS_Store
+# made by courses/build_courses.mjs
+courses/c*/

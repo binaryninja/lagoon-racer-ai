@@ -504,8 +504,8 @@ class LagoonSim:
             return
         # Match JS sort: (a.fin && b.fin) ? a.fin - b.fin : a.fin ? -1 : b.fin ? 1 : b.prog - a.prog
         # Convert to scalar score to sort descending:
-        # finished boats get huge score (1e9 - fin), unfinished boats get prog
-        score = torch.where(self.fin > 0.0, 1e9 - self.fin, self.prog)
+        # finished boats get huge score (1e9 - fin); float64, because 1e9 - fin has steps of 64 in float32
+        score = torch.where(self.fin > 0.0, 1e9 - self.fin.to(torch.float64), self.prog.to(torch.float64))
         order = torch.argsort(score, dim=1, descending=True)
         ranks = torch.arange(1, self.K + 1, dtype=torch.long, device=self.device).unsqueeze(0).expand(self.B, self.K)
         self.rank.scatter_(1, order, ranks)

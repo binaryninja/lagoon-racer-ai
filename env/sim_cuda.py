@@ -351,7 +351,7 @@ class LagoonCudaSim:
         if self.K == 1:
             self.rank.fill_(1)
             return
-        score = torch.where(self.fin > 0.0, 1e9 - self.fin, self.prog)
+        score = torch.where(self.fin > 0.0, 1e9 - self.fin.to(torch.float64), self.prog.to(torch.float64))
         order = torch.argsort(score, dim=1, descending=True)
         ranks = torch.arange(1, self.K + 1, dtype=torch.int32, device=self.device).unsqueeze(0).expand(self.B, self.K)
         self.rank.scatter_(1, order, ranks)

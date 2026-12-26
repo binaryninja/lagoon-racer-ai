@@ -569,17 +569,25 @@ __global__ void lagoon_step_kernel(
             }
         }
 
-        // 4. Rank & dynamic falling tide
+        // 4. Rank & dynamic falling tide (exact float32-safe finish comparison — avoids 1e9f ULP=64 collision!)
         if (K == 1) {
             brank[0] = 1;
         } else {
-            float sc[MAX_BOATS];
-            for (int k = 0; k < K; k++) sc[k] = (bfin[k] > 0.0f) ? (1e9f - bfin[k]) : bprog[k];
             for (int k = 0; k < K; k++) {
                 int r = 1;
+                bool fk = (bfin[k] > 0.0f);
                 for (int j = 0; j < K; j++) {
                     if (j == k) continue;
-                    if (sc[j] > sc[k] || (sc[j] == sc[k] && j < k)) r++;
+                    bool fj = (bfin[j] > 0.0f);
+                    bool j_ahead;
+                    if (fj && fk) {
+                        j_ahead = (bfin[j] < bfin[k]) || (bfin[j] == bfin[k] && j < k);
+                    } else if (fj != fk) {
+                        j_ahead = fj;
+                    } else {
+                        j_ahead = (bprog[j] > bprog[k]) || (bprog[j] == bprog[k] && j < k);
+                    }
+                    if (j_ahead) r++;
                 }
                 brank[k] = r;
             }
